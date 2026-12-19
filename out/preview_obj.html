@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Burnout 3 track — OBJ preview</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #7fa8d0; }
+  #hud { position: fixed; left: 12px; top: 10px; color: #fff; font: 13px/1.4 system-ui, sans-serif;
+         text-shadow: 0 1px 3px #000a; pointer-events: none; z-index: 2; }
+  #hint { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+          max-width: 640px; padding: 20px 24px; border-radius: 10px;
+          background: #10161ee6; color: #e8eef5; font: 14px/1.55 system-ui, sans-serif;
+          box-shadow: 0 10px 40px #0008; display: none; z-index: 3; }
+  #hint h2 { margin: 0 0 10px; font-size: 16px; color: #ffd479; }
+  #hint code { display: inline-block; padding: 2px 7px; border-radius: 4px;
+               background: #0006; font: 13px ui-monospace, Consolas, monospace; }
+  #hint ol { margin: 10px 0 0; padding-left: 20px; }
+  #hint ul { margin: 8px 0 0; padding-left: 20px; }
+  #hint li { margin: 6px 0; }
+  #hint a { color: #ffd479; }
+  #hint.picker { width: min(760px, 92vw); max-width: none; }
+  #hint.picker .regions { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+                          gap: 18px; margin-top: 14px; text-align: left; }
+  #hint.picker .region h3 { margin: 0 0 6px; font-size: 12px; letter-spacing: .12em;
+                            color: #ffd479; }
+  #hint.picker .region a { display: block; margin: 3px 0; padding: 6px 9px; border-radius: 5px;
+                           background: #ffffff10; color: #e8eef5; text-decoration: none;
+                           font: 12.5px ui-monospace, Consolas, monospace; }
+  #hint.picker .region a:hover, #hint.picker .region a:focus { background: #ffd479;
+                           color: #10161e; outline: none; }
+  #hint.picker .note { margin: 14px 0 0; font-size: 12px; opacity: .65; }
+  #hud a { pointer-events: auto; color: #ffd479; text-decoration: none;
+           border-bottom: 1px dotted #ffd47988; }
+  #hud a:hover { color: #fff; }
+  #lockhint { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+              padding: 9px 16px; border-radius: 8px; background: #10161ecc; color: #e8eef5;
+              font: 13px/1.35 system-ui, sans-serif; box-shadow: 0 6px 24px #0006;
+              pointer-events: none; z-index: 2; }
+  #lockhint b { color: #ffd479; }
+  #speed { position: fixed; left: 12px; bottom: 12px; z-index: 4; display: flex;
+           align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px;
+           background: #10161ecc; color: #e8eef5; font: 12px/1.2 system-ui, sans-serif;
+           box-shadow: 0 6px 24px #0006; }
+  #speed input { width: 150px; accent-color: #ffd479; cursor: pointer; }
+  #speed output { min-width: 3ch; text-align: right; color: #ffd479;
+                  font: 12px ui-monospace, Consolas, monospace; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud"><b id="title">Burnout 3</b> (OBJ) <a id="trackslink" href="?">Tracks</a> <span id="stats">loading…</span><br>
+<span style="opacity:.8">WASD fly · Space/C up-down · Shift sprint</span></div>
+<div id="lockhint"><b>Click</b> to look around · <b>Esc</b> to release the mouse</div>
+<div id="speed"><label for="speedrange">Speed</label>
+<input id="speedrange" type="range" min="25" max="500" step="5" value="100">
+<output id="speedval" for="speedrange">100</output></div>
+<div id="hint">
+  <h2>Open this page through a local server</h2>
+  Browsers block pages opened as <code>file://</code> from reading other local
+  files, so the .mtl/.obj cannot be loaded this way.
+  <ol>
+    <li>Open a terminal in the project folder.</li>
+    <li>Run <code>python tools/serve_preview.py</code></li>
+    <li>Open the <code>http://127.0.0.1:…</code> URL it prints.</li>
+  </ol>
+  Alternatively export a self-contained viewer:
+  <code>python tools/export_track.py US/M1_V2 --glb --obj-only --standalone</code>
+  and double-click the resulting <code>*_preview.html</code>.
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { MTLLoader } from 'three/addons/loaders/MTLLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+
+const statsEl = document.getElementById('stats');
+
+function showHint(title) {
+  statsEl.textContent = 'not loaded';
+  const hint = document.getElementById('hint');
+  hint.className = '';
+  if (location.protocol === 'file:') {
+    hint.style.display = 'block';           // the generic file:// explanation
+  } else {
+    hint.innerHTML = '<h2>' + title + '</h2>';
+    hint.style.display = 'block';
+  }
+}
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x7fa8d0);
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 2, 100000);
+const canvas = renderer.domElement;
+
+// ---- first-person look (pointer lock) --------------------------------------
+const LOOK_SPEED = 0.0022;
+const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const lockHint = document.getElementById('lockhint');
+let dragging = false, dragX = 0, dragY = 0;
+
+function applyLook(dx, dy) {
+  lookEuler.setFromQuaternion(camera.quaternion);
+  lookEuler.y -= dx * LOOK_SPEED;
+  lookEuler.x -= dy * LOOK_SPEED;
+  const limit = Math.PI / 2 - 0.001;
+  lookEuler.x = Math.max(-limit, Math.min(limit, lookEuler.x));
+  camera.quaternion.setFromEuler(lookEuler);
+}
+
+canvas.addEventListener('click', () => {
+  if (document.pointerLockElement !== canvas) {
+    const p = canvas.requestPointerLock();
+    if (p && p.catch) p.catch(() => {});
+  }
+});
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === canvas;
+  lockHint.style.display = locked ? 'none' : 'block';
+});
+canvas.addEventListener('mousedown', (e) => {
+  if (document.pointerLockElement !== canvas) {
+    dragging = true; dragX = e.clientX; dragY = e.clientY;
+  }
+});
+addEventListener('mouseup', () => { dragging = false; });
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === canvas) {
+    applyLook(e.movementX, e.movementY);
+  } else if (dragging) {
+    applyLook(e.clientX - dragX, e.clientY - dragY);
+    dragX = e.clientX; dragY = e.clientY;
+  }
+});
+
+// ---- fly-speed slider -------------------------------------------------------
+const speedRange = document.getElementById('speedrange');
+const speedVal = document.getElementById('speedval');
+let flySpeed = Number(speedRange.value) || 100;
+speedRange.addEventListener('input', () => {
+  flySpeed = Number(speedRange.value);
+  speedVal.textContent = flySpeed;
+});
+
+// ---- WASD fly controls -----------------------------------------------------
+const keys = Object.create(null);
+const handledKeys = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC',
+  'Space', 'ShiftLeft', 'ShiftRight',
+]);
+addEventListener('keydown', (e) => {
+  if (handledKeys.has(e.code)) {
+    keys[e.code] = true;
+    if (e.code === 'Space') e.preventDefault();
+  }
+});
+addEventListener('keyup', (e) => { if (handledKeys.has(e.code)) keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+const clock = new THREE.Clock();
+const moveVec = new THREE.Vector3();
+const fwdVec = new THREE.Vector3();
+const rightVec = new THREE.Vector3();
+function updateMovement(dt) {
+  const speed = ((keys.ShiftLeft || keys.ShiftRight) ? flySpeed * 3.6 : flySpeed) * Math.min(dt, 0.1);
+  fwdVec.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  rightVec.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  moveVec.set(0, 0, 0);
+  if (keys.KeyW) moveVec.add(fwdVec);
+  if (keys.KeyS) moveVec.sub(fwdVec);
+  if (keys.KeyD) moveVec.add(rightVec);
+  if (keys.KeyA) moveVec.sub(rightVec);
+  if (keys.Space || keys.KeyE) moveVec.y += 1;
+  if (keys.KeyC || keys.KeyQ) moveVec.y -= 1;
+  if (moveVec.lengthSq() > 0) {
+    moveVec.normalize().multiplyScalar(speed);
+    camera.position.add(moveVec);
+  }
+}
+camera.position.set(3068, 1500, 5000);
+camera.lookAt(new THREE.Vector3(3068, 245, 1797));
+
+scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x4a4a38, 2.2));
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.0);
+sun.position.set(-500, 1000, -400);
+scene.add(sun);
+
+// ?track=US/M1_V2 loads out/US_M1_V2/US_M1_V2.obj (+ .mtl + textures/).
+const params = new URLSearchParams(location.search);
+const trackParam = params.get('track');
+
+// The picker asks the server which folders in out/ actually contain an export,
+// then groups them by region (US / EU / AS) instead of guessing track names.
+function splitTrack(t) {
+  if (t.region && t.track) return { region: String(t.region).toUpperCase(), track: String(t.track) };
+  const i = t.base.indexOf('_');
+  if (i > 0) return { region: t.base.slice(0, i).toUpperCase(), track: t.base.slice(i + 1) };
+  return { region: 'OTHER', track: t.base };
+}
+
+function showPicker() {
+  statsEl.textContent = 'no track selected';
+  const hint = document.getElementById('hint');
+  hint.className = 'picker';
+  hint.innerHTML = '<h2>Choose a track</h2>';
+  fetch('__tracks')
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
+    .then((data) => {
+      const tracks = (data.tracks || []).filter((t) => t.obj);
+      if (!tracks.length) {
+        hint.innerHTML = '<h2>No exported tracks found</h2>'
+          + 'Export one with <code>python tools/export_track.py US/M1_V2</code>, '
+          + 'then reload this page.';
+        hint.style.display = 'block';
+        return;
+      }
+      const groups = new Map();
+      for (const t of tracks) {
+        const p = splitTrack(t);
+        if (!groups.has(p.region)) groups.set(p.region, []);
+        groups.get(p.region).push(p);
+      }
+      const order = ['US', 'EU', 'AS'];
+      const regions = [...groups.keys()].sort((a, b) => {
+        const ia = order.indexOf(a), ib = order.indexOf(b);
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+      });
+      const grid = document.createElement('div');
+      grid.className = 'regions';
+      for (const region of regions) {
+        const col = document.createElement('section');
+        col.className = 'region';
+        const h = document.createElement('h3');
+        h.textContent = region;
+        col.appendChild(h);
+        for (const p of groups.get(region)) {
+          const a = document.createElement('a');
+          a.href = '?track=' + encodeURIComponent(region + '/' + p.track);
+          a.textContent = p.track;
+          col.appendChild(a);
+        }
+        grid.appendChild(col);
+      }
+      hint.appendChild(grid);
+      const note = document.createElement('p');
+      note.className = 'note';
+      note.textContent = tracks.length + ' OBJ export'
+        + (tracks.length === 1 ? '' : 's') + ' found in out/';
+      hint.appendChild(note);
+      hint.style.display = 'block';
+    })
+    .catch(() => showHint('Could not list exported tracks — pick one with ?track=REGION/TRACK'));
+}
+
+function startTrack(rawSpec) {
+  const trackSpec = rawSpec.replace(/^\/+|\/+$/g, '');
+  const trackBase = trackSpec.replace(/[\\/]+/g, '_');
+  const trackLabel = trackSpec.replace(/[\\/]+/g, ' / ');
+  document.title = `Burnout 3 ${trackLabel} — OBJ preview`;
+  document.getElementById('title').textContent = `Burnout 3 — ${trackLabel}`;
+
+  new MTLLoader().setPath(trackBase + '/').load(trackBase + '.mtl', (materials) => {
+    materials.preload();
+    new OBJLoader().setMaterials(materials).setPath(trackBase + '/')
+      .load(trackBase + '.obj', (obj) => {
+        scene.add(obj);
+        // Anisotropic filtering keeps road markings and kerb textures sharp at
+        // the grazing angles you get when sitting on the road.
+        const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+        let tris = 0, meshes = 0;
+        const xs = [], ys = [], zs = [];
+        obj.traverse(o => { if (o.isMesh) { if (o.material) {
+          // OBJ/MTL has no two-sided flag, but the source mesh relies on it
+          // (tunnel linings, cliffs and hillsides are open single-sided shells)
+          o.material.side = THREE.DoubleSide; o.material.needsUpdate = true; }
+          if (o.material.map) { o.material.map.anisotropy = maxAniso; o.material.map.needsUpdate = true; }
+          meshes++; const g = o.geometry;
+          tris += g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+          const a = g.attributes.position.array;
+          for (let i = 0; i < a.length; i += 3) { xs.push(a[i]); ys.push(a[i+1]); zs.push(a[i+2]); } } });
+        const median = (arr) => { arr.sort((p, q) => p - q); return arr[arr.length >> 1]; };
+        const mid = new THREE.Vector3(median(xs), median(ys), median(zs));
+        const R = 2000;
+        camera.position.set(mid.x + R * 0.1, mid.y + R * 0.7, mid.z + R * 1.5);
+        camera.lookAt(mid);
+        statsEl.textContent =
+          `— ${meshes} meshes · ${Math.round(tris).toLocaleString()} triangles`;
+        window.__three = THREE;
+        window.__preview = { scene, camera, renderer, obj };
+      }, undefined, (e) => { console.error(e); showHint('Could not load ' + trackBase + '/' + trackBase + '.obj'); });
+  }, undefined, (e) => { console.error(e); showHint('Could not load ' + trackBase + '/' + trackBase + '.mtl'); });
+}
+
+if (trackParam) startTrack(trackParam); else showPicker();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+renderer.setAnimationLoop(() => {
+  updateMovement(clock.getDelta());
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>

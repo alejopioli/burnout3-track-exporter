@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Burnout 3 — __TRACK_NAME__ (self-contained preview)</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #7fa8d0; }
+  #hud { position: fixed; left: 12px; top: 10px; color: #fff; font: 13px/1.4 system-ui, sans-serif;
+         text-shadow: 0 1px 3px #000a; pointer-events: none; z-index: 2; }
+  #hud b { font-size: 15px; }
+  #hint { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+          max-width: 620px; padding: 18px 22px; border-radius: 10px;
+          background: #10161ee6; color: #e8eef5; font: 14px/1.55 system-ui, sans-serif;
+          box-shadow: 0 10px 40px #0008; display: none; z-index: 3; }
+  #hint code { padding: 2px 7px; border-radius: 4px; background: #0006;
+               font: 13px ui-monospace, Consolas, monospace; }
+  #lockhint { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+              padding: 9px 16px; border-radius: 8px; background: #10161ecc; color: #e8eef5;
+              font: 13px/1.35 system-ui, sans-serif; box-shadow: 0 6px 24px #0006;
+              pointer-events: none; z-index: 2; }
+  #lockhint b { color: #ffd479; }
+  #speed { position: fixed; left: 12px; bottom: 12px; z-index: 4; display: flex;
+           align-items: center; gap: 10px; padding: 8px 12px; border-radius: 8px;
+           background: #10161ecc; color: #e8eef5; font: 12px/1.2 system-ui, sans-serif;
+           box-shadow: 0 6px 24px #0006; }
+  #speed input { width: 150px; accent-color: #ffd479; cursor: pointer; }
+  #speed output { min-width: 3ch; text-align: right; color: #ffd479;
+                  font: 12px ui-monospace, Consolas, monospace; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="hud"><b>Burnout 3 — __TRACK_NAME__</b><br><span id="stats">decoding…</span><br>
+<span style="opacity:.8">WASD fly · Space/C up-down · Shift sprint</span></div>
+<div id="lockhint"><b>Click</b> to look around · <b>Esc</b> to release the mouse</div>
+<div id="speed"><label for="speedrange">Speed</label>
+<input id="speedrange" type="range" min="25" max="500" step="5" value="100">
+<output id="speedval" for="speedrange">100</output></div>
+<div id="hint">
+  <code>three.js</code> is loaded from unpkg, so this viewer needs an internet
+  connection the first time it is opened.
+</div>
+<script id="glb-data" type="text/plain">__GLB_BASE64__</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const statsEl = document.getElementById('stats');
+const hint = document.getElementById('hint');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x7fa8d0);
+scene.fog = new THREE.Fog(0x7fa8d0, 2500, 9000);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 1, 30000);
+const canvas = renderer.domElement;
+
+// ---- first-person look (pointer lock) --------------------------------------
+// Click the canvas to capture the mouse; Esc releases it.  The mouse turns the
+// camera in place like an FPS instead of orbiting a pivot.  Dragging still
+// works as a fallback where pointer lock is unavailable.
+const LOOK_SPEED = 0.0022;
+const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+const lockHint = document.getElementById('lockhint');
+let dragging = false, dragX = 0, dragY = 0;
+
+function applyLook(dx, dy) {
+  lookEuler.setFromQuaternion(camera.quaternion);
+  lookEuler.y -= dx * LOOK_SPEED;
+  lookEuler.x -= dy * LOOK_SPEED;
+  const limit = Math.PI / 2 - 0.001;
+  lookEuler.x = Math.max(-limit, Math.min(limit, lookEuler.x));
+  camera.quaternion.setFromEuler(lookEuler);
+}
+
+canvas.addEventListener('click', () => {
+  if (document.pointerLockElement !== canvas) {
+    const p = canvas.requestPointerLock();
+    if (p && p.catch) p.catch(() => {});
+  }
+});
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === canvas;
+  lockHint.style.display = locked ? 'none' : 'block';
+});
+canvas.addEventListener('mousedown', (e) => {
+  if (document.pointerLockElement !== canvas) {
+    dragging = true; dragX = e.clientX; dragY = e.clientY;
+  }
+});
+addEventListener('mouseup', () => { dragging = false; });
+document.addEventListener('mousemove', (e) => {
+  if (document.pointerLockElement === canvas) {
+    applyLook(e.movementX, e.movementY);
+  } else if (dragging) {
+    applyLook(e.clientX - dragX, e.clientY - dragY);
+    dragX = e.clientX; dragY = e.clientY;
+  }
+});
+
+// ---- fly-speed slider -------------------------------------------------------
+const speedRange = document.getElementById('speedrange');
+const speedVal = document.getElementById('speedval');
+let flySpeed = Number(speedRange.value) || 100;
+speedRange.addEventListener('input', () => {
+  flySpeed = Number(speedRange.value);
+  speedVal.textContent = flySpeed;
+});
+
+// ---- WASD fly controls -----------------------------------------------------
+const keys = Object.create(null);
+const handledKeys = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyC',
+  'Space', 'ShiftLeft', 'ShiftRight',
+]);
+addEventListener('keydown', (e) => {
+  if (handledKeys.has(e.code)) {
+    keys[e.code] = true;
+    if (e.code === 'Space') e.preventDefault();
+  }
+});
+addEventListener('keyup', (e) => {
+  if (handledKeys.has(e.code)) keys[e.code] = false;
+});
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+const clock = new THREE.Clock();
+const moveVec = new THREE.Vector3();
+const fwdVec = new THREE.Vector3();
+const rightVec = new THREE.Vector3();
+
+function updateMovement(dt) {
+  const fast = keys.ShiftLeft || keys.ShiftRight;
+  const speed = (fast ? flySpeed * 3.6 : flySpeed) * Math.min(dt, 0.1);
+  fwdVec.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  rightVec.set(1, 0, 0).applyQuaternion(camera.quaternion);
+  moveVec.set(0, 0, 0);
+  if (keys.KeyW) moveVec.add(fwdVec);
+  if (keys.KeyS) moveVec.sub(fwdVec);
+  if (keys.KeyD) moveVec.add(rightVec);
+  if (keys.KeyA) moveVec.sub(rightVec);
+  if (keys.Space || keys.KeyE) moveVec.y += 1;
+  if (keys.KeyC || keys.KeyQ) moveVec.y -= 1;
+  if (moveVec.lengthSq() > 0) {
+    moveVec.normalize().multiplyScalar(speed);
+    camera.position.add(moveVec);
+  }
+}
+
+scene.add(new THREE.HemisphereLight(0xcfe6ff, 0x4a4a38, 2.2));
+const sun = new THREE.DirectionalLight(0xfff2dd, 2.0);
+sun.position.set(-0.5, 1, -0.4).multiplyScalar(1000);
+scene.add(sun);
+
+function base64ToArrayBuffer(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+function frame(root) {
+  const box = new THREE.Box3().setFromObject(root);
+  const size = box.getSize(new THREE.Vector3());
+
+  // Backdrop planes sit far outside the track, so frame on the median of all
+  // vertices instead of the raw bounding box.
+  const xs = [], ys = [], zs = [];
+  root.traverse(o => {
+    if (o.isMesh) {
+      const a = o.geometry.attributes.position.array;
+      for (let i = 0; i < a.length; i += 3) { xs.push(a[i]); ys.push(a[i + 1]); zs.push(a[i + 2]); }
+    }
+  });
+  const median = (arr) => { arr.sort((p, q) => p - q); return arr[arr.length >> 1]; };
+  const mid = new THREE.Vector3(median(xs), median(ys), median(zs));
+  const R = 2000;
+  camera.position.set(mid.x + R * 0.1, mid.y + R * 0.7, mid.z + R * 1.5);
+  camera.lookAt(mid);
+  return size;
+}
+
+function start() {
+  // Defer a frame so the "decoding…" text paints before the big base64 work.
+  requestAnimationFrame(() => {
+    let buffer;
+    try {
+      buffer = base64ToArrayBuffer(document.getElementById('glb-data').textContent.trim());
+      statsEl.textContent = 'parsing…';
+    } catch (e) {
+      console.error(e);
+      statsEl.textContent = 'decode failed';
+      hint.innerHTML = 'Could not decode the embedded model: ' + e;
+      hint.style.display = 'block';
+      return;
+    }
+
+    new GLTFLoader().parse(buffer, '', (gltf) => {
+      const root = gltf.scene;
+      scene.add(root);
+
+      let tris = 0, meshes = 0;
+      root.traverse(o => { if (o.isMesh) { meshes++; const g = o.geometry;
+        if (g.index) tris += g.index.count / 3; } });
+
+      const size = frame(root);
+      const maxAniso = renderer.capabilities.getMaxAnisotropy();
+      root.traverse(o => {
+        if (o.isMesh && o.material.map) {
+          o.material.map.anisotropy = Math.min(16, maxAniso);
+          o.material.map.needsUpdate = true;
+        }
+      });
+      statsEl.textContent =
+        `${meshes} meshes · ${Math.round(tris).toLocaleString()} triangles · `
+        + `bbox ${size.x.toFixed(0)} × ${size.y.toFixed(0)} × ${size.z.toFixed(0)}`;
+
+      window.__preview = { scene, camera, renderer, root, size, tris };
+      window.__three = THREE;
+      renderer.render(scene, camera);
+    }, (e) => {
+      console.error(e);
+      statsEl.textContent = 'parse failed';
+      hint.innerHTML = 'GLTFLoader rejected the embedded model: ' + e;
+      hint.style.display = 'block';
+    });
+  });
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+renderer.setAnimationLoop(() => {
+  updateMovement(clock.getDelta());
+  renderer.render(scene, camera);
+});
+
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# Game Data
+TRACKS/
+out/*
+
+# Viewers
+!out/preview_glb.html
+!out/preview_obj.html
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
